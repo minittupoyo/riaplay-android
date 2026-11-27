@@ -1,0 +1,19 @@
+# 改行は LF に統一する（gradlew などのシェルスクリプトが Linux / CI で動かなくなるのを防ぐ）
+* text=auto eol=lf
+
+# Windows のバッチファイルだけは CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# バイナリ
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.jar binary
+*.woff binary
+*.woff2 binary
+*.keystore binary
+*.jks binary
