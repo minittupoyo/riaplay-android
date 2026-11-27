@@ -34,6 +34,12 @@ object MediaBridge {
 
   fun attach(view: WebView) { webView = view }
 
+  /** WebView 内で JS を実行する（メインスレッドへ回す） */
+  fun eval(js: String) {
+    val view = webView ?: return
+    main.post { view.evaluateJavascript(js, null) }
+  }
+
   /** action: play / pause / next / previous / seek（position は秒） */
   fun send(action: String, position: Double? = null) {
     val view = webView ?: return

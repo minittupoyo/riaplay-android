@@ -18,6 +18,8 @@ class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
     MediaBridge.attach(webView)
     webView.addJavascriptInterface(MediaJsInterface(applicationContext), "AndroidMedia")
+    NativeAudio.init(applicationContext)
+    webView.addJavascriptInterface(NativeAudioJsInterface(), "AndroidAudio")
   }
 
   // 起動時に必要な実行時の許可をまとめて求める

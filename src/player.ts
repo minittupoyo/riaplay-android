@@ -2,7 +2,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Song, SubsonicClient } from "./api";
 import { settings } from "./settings";
-import { createEngine, type Engine } from "./engine";
+import { createEngine, hasNativeAudio, type Engine } from "./engine";
 import { downloadedPath, localCoverPath } from "./downloads";
 
 export type RepeatMode = "off" | "all" | "one";
@@ -104,7 +104,8 @@ function load(i: number, record = true, dir: NavDirection | null = null) {
   getEngine().load(local ? localFileUrl(local) : client.streamUrl(s.id));
 }
 
-const localFileUrl = (path: string) => convertFileSrc(path);
+// ネイティブのプレイヤーにはファイルの URL をそのまま渡す。WebView（<audio>）には asset プロトコルの URL にする
+const localFileUrl = (path: string) => (hasNativeAudio() ? `file://${path}` : convertFileSrc(path));
 
 export function playQueue(c: SubsonicClient, songs: Song[], start = 0) {
   client = c;

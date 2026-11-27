@@ -1,6 +1,8 @@
-// 再生エンジン。WebView の <audio> で 1 本のストリームを鳴らす。キューや UI は player.ts が持つ。
+// 再生エンジン。1 本のストリームを鳴らすだけで、キューや UI は player.ts が持つ。
+//  - Android アプリ: ネイティブの ExoPlayer（NativeAudio.kt）。WebView の <audio> は、24bit FLAC などのシークでノイズが出やすいため
+//  - ブラウザ（開発用）: <audio>
 //
-// 開始・シーク・一時停止の前後に、短い音量のフェードを入れている。
+// どちらも、開始・シーク・一時停止の前後に短い音量のフェードを入れている。
 // 波形の途中から突然鳴らしたり止めたりすると、「ブチッ」というノイズ（ポップノイズ）が出るため。
 
 export interface EngineEvents {
@@ -26,7 +28,7 @@ export interface Engine {
 const FADE_IN_MS = 90;
 const FADE_OUT_MS = 35;
 
-export function createEngine(ev: EngineEvents, volume: number, muted: boolean): Engine {
+function webEngine(ev: EngineEvents, volume: number, muted: boolean): Engine {
   // 起動時ではなく初回再生時に生成する（音声基盤が壊れていても画面は表示できるように）
   let a: HTMLAudioElement | null = null;
   let pendingStart = 0;
@@ -149,4 +151,46 @@ export function createEngine(ev: EngineEvents, volume: number, muted: boolean): 
     volume(v) { volume = v; apply(); },
     mute(m) { muted = m; if (a) a.muted = m; },
   };
+}
+
+// ---- ネイティブ（Android の ExoPlayer）。命令は window.AndroidAudio へ、状態は window.__riaAudio へ届く ----
+interface NativeAudioApi {
+  load(url: string, paused: boolean, startAt: number): void;
+  pause(paused: boolean): void;
+  seek(secs: number): void;
+  stop(): void;
+  setVolume(v: number): void;
+  setMuted(m: boolean): void;
+}
+const nativeApi = (): NativeAudioApi | undefined => (window as unknown as { AndroidAudio?: NativeAudioApi }).AndroidAudio;
+
+/** ネイティブのプレイヤーを使えるか（ローカルファイルを渡すときの URL の形が変わる） */
+export const hasNativeAudio = () => !!nativeApi();
+
+function nativeEngine(api: NativeAudioApi, ev: EngineEvents, volume: number, muted: boolean): Engine {
+  (window as unknown as { __riaAudio: (m: { e: string; v?: unknown }) => void }).__riaAudio = (m) => {
+    switch (m.e) {
+      case "position": ev.position(m.v as number); break;
+      case "duration": ev.duration(m.v as number); break;
+      case "paused": ev.paused(m.v as boolean); break;
+      case "buffering": ev.buffering(m.v as boolean); break;
+      case "ended": ev.ended(); break;
+      case "error": ev.error("再生できませんでした"); break;
+    }
+  };
+  api.setVolume(volume);
+  api.setMuted(muted);
+  return {
+    load: (url, paused = false, startAt = 0) => api.load(url, paused, startAt),
+    pause: (p) => api.pause(p),
+    seek: (t) => api.seek(t),
+    stop: () => api.stop(),
+    volume: (v) => api.setVolume(v),
+    mute: (m) => api.setMuted(m),
+  };
+}
+
+export function createEngine(ev: EngineEvents, volume: number, muted: boolean): Engine {
+  const api = nativeApi();
+  return api ? nativeEngine(api, ev, volume, muted) : webEngine(ev, volume, muted);
 }
