@@ -3,7 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Song, SubsonicClient } from "./api";
 import { settings } from "./settings";
 import { createEngine, type Engine } from "./engine";
-import { downloadedPath } from "./downloads";
+import { downloadedPath, localCoverPath } from "./downloads";
 
 export type RepeatMode = "off" | "all" | "one";
 
@@ -149,6 +149,7 @@ export const currentTime = () => {
 export function seek(t: number) {
   const s = current.value;
   if (!s) return;
+  scheduleSync();
   if (transcoded && client) {
     // サーバーは整数秒でしか頭出しできない（streamUrl が切り捨てる）。ストリームの先頭はその整数秒で、端数はストリーム内で合わせる
     offset = Math.floor(Math.max(0, t));
@@ -260,18 +261,61 @@ export function moveInQueue(from: number, to: number) {
   if (cur >= 0) index.value = f(cur);
 }
 
-// ---- OS 連携（Media Session API）。対応する WebView では通知やヘッドセットのボタンから操作できる ----
-if ("mediaSession" in navigator) {
+// ---- OS 連携: 通知・ロック画面・ヘッドセットのボタン ----
+// 音は WebView の <audio> が鳴らすが、Android のメディアセッションは WebView からは公開されない。
+// そのため、ネイティブ側（MediaService）へ曲と再生状態を送り、そこからの操作を受け取る。
+
+/** 通知・ロック画面・ヘッドセットなど、OS 側からの操作 */
+function onMediaControl(e: { action: string; position?: number }) {
+  switch (e.action) {
+    case "play": if (!playing.value) toggle(); break;
+    case "pause": case "stop": if (playing.value) toggle(); break;
+    case "next": next(); break;
+    case "previous": prev(); break;
+    case "seek": if (e.position != null) seek(Math.min(Math.max(0, e.position), duration.value || Infinity)); break;
+  }
+}
+(window as unknown as { __riaMediaControl: typeof onMediaControl }).__riaMediaControl = onMediaControl;
+
+interface NativeMedia { update(json: string): void; clear(): void }
+const native = (window as unknown as { AndroidMedia?: NativeMedia }).AndroidMedia;
+
+/** いまの曲と再生状態をネイティブへ送る。位置は OS 側が再生速度で進めるので、状態が変わったときだけ送れば足りる */
+function syncNative() {
+  if (!native) return;
+  const s = current.value;
+  if (!s || !client) { native.clear(); return; }
+  const local = s.coverArt ? localCoverPath(client.serverId, s.coverArt) : undefined;
+  native.update(JSON.stringify({
+    title: s.title,
+    artist: s.artist,
+    album: s.album,
+    coverPath: local ?? null,
+    coverUrl: !local && s.coverArt ? client.coverUrl(s.coverArt, 512) : null,
+    duration: Math.round((duration.value || s.duration) * 1000),
+    playing: playing.value,
+    position: Math.round(currentTime() * 1000),
+  }));
+}
+// 同じ瞬間に複数が変わる（曲の切り替えで current / duration / playing が続けて変わる）ので、まとめて 1 回送る
+let syncQueued = false;
+const scheduleSync = () => {
+  if (syncQueued) return;
+  syncQueued = true;
+  queueMicrotask(() => { syncQueued = false; syncNative(); });
+};
+watch([current, playing, duration, isTranscoded], scheduleSync);
+
+// ブラウザ（Chrome など）では Media Session API を使う
+if (!native && "mediaSession" in navigator) {
   const ms = navigator.mediaSession;
   const on = (a: MediaSessionAction, h: MediaSessionActionHandler) => { try { ms.setActionHandler(a, h); } catch { /* 未対応の操作 */ } };
-  on("play", () => { if (!playing.value) toggle(); });
-  on("pause", () => { if (playing.value) toggle(); });
-  on("stop", () => { if (playing.value) toggle(); });
-  on("nexttrack", () => next());
-  on("previoustrack", () => prev());
-  on("seekto", (d) => { if (d.seekTime != null) seek(d.seekTime); });
-  on("seekforward", (d) => seek(Math.min(time.value + (d.seekOffset ?? 10), duration.value || Infinity)));
-  on("seekbackward", (d) => seek(Math.max(0, time.value - (d.seekOffset ?? 10))));
+  on("play", () => onMediaControl({ action: "play" }));
+  on("pause", () => onMediaControl({ action: "pause" }));
+  on("stop", () => onMediaControl({ action: "pause" }));
+  on("nexttrack", () => onMediaControl({ action: "next" }));
+  on("previoustrack", () => onMediaControl({ action: "previous" }));
+  on("seekto", (d) => { if (d.seekTime != null) onMediaControl({ action: "seek", position: d.seekTime }); });
 
   watch(current, (s) => {
     if (!s || !client) { ms.metadata = null; return; }

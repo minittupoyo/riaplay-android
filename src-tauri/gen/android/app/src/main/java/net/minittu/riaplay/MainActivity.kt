@@ -3,22 +3,31 @@ package net.minittu.riaplay
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    requestLocalNetworkAccess()
+    requestRuntimePermissions()
   }
 
-  // Android 17 以降は、LAN 内のサーバーへ接続するのに実行時の許可が要る。
-  // Navidrome を自宅サーバーで動かしている場合に必要なので、起動時に確認する。
-  private fun requestLocalNetworkAccess() {
-    if (Build.VERSION.SDK_INT < 36) return
-    val permission = "android.permission.ACCESS_LOCAL_NETWORK"
-    if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-      requestPermissions(arrayOf(permission), 1001)
-    }
+  // JS のプレイヤーと、通知・ロック画面のメディアコントロールを繋ぐ
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    MediaBridge.attach(webView)
+    webView.addJavascriptInterface(MediaJsInterface(applicationContext), "AndroidMedia")
+  }
+
+  // 起動時に必要な実行時の許可をまとめて求める
+  //  - ACCESS_LOCAL_NETWORK（Android 17+）: LAN 内のサーバー（192.168.x.x など）へ接続するのに必要。Navidrome を自宅サーバーで動かしている場合に使う
+  //  - POST_NOTIFICATIONS（Android 13+）: 再生中のメディア通知を出すのに必要
+  private fun requestRuntimePermissions() {
+    val wanted = mutableListOf<String>()
+    if (Build.VERSION.SDK_INT >= 36) wanted += "android.permission.ACCESS_LOCAL_NETWORK"
+    if (Build.VERSION.SDK_INT >= 33) wanted += android.Manifest.permission.POST_NOTIFICATIONS
+    val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1001)
   }
 }

@@ -44,6 +44,9 @@ const covers = computed(() => {
   for (const e of Object.values(entries.value)) if (e.coverPath && e.song.coverArt) m.set(`${e.serverId}:${e.song.coverArt}`, e.coverPath);
   return m;
 });
+/** ダウンロード済みのジャケットのファイルパス（ネイティブの通知で読むのに使う） */
+export const localCoverPath = (serverId: string | undefined, coverId: string): string | undefined =>
+  serverId ? covers.value.get(`${serverId}:${coverId}`) : undefined;
 export const localCoverUrl = (serverId: string | undefined, coverId: string): string | undefined => {
   const p = serverId ? covers.value.get(`${serverId}:${coverId}`) : undefined;
   return p ? convertFileSrc(p) : undefined;
