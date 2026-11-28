@@ -39,6 +39,17 @@ adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-u
 - 近くのデバイス（Android 17 以降）: LAN 内のサーバー（192.168.x.x など）に接続するのに必要です。許可しないと、接続は失敗します。
 - 通知（Android 13 以降）: 再生中のメディア通知を出すのに必要です。
 
+## 配布
+
+`v*` タグ（例: `v0.1.0`）を push すると、GitHub Actions が APK をビルドして署名し、Release に添付します。タグは `src-tauri/tauri.conf.json` の `version` と一致させてください。
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+署名には、リポジトリの Secrets（`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`）に登録したリリース用の鍵を使います。この鍵は更新のたびに同じものが必要なので、手元に必ずバックアップを残してください。Actions の画面から手動実行すると、署名済みの APK がアーティファクトとして取れます（Release は作られません）。
+
 ## ライセンス
 
 [MIT](LICENSE)
