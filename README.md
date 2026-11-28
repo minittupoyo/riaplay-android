@@ -48,6 +48,8 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
+APK は ABI ごとに分かれています。ほとんどのスマートフォンは `arm64-v8a`、古い 32bit 端末は `armeabi-v7a`、エミュレーターは `x86_64` を選んでください。
+
 署名には、リポジトリの Secrets（`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`）に登録したリリース用の鍵を使います。この鍵は更新のたびに同じものが必要なので、手元に必ずバックアップを残してください。Actions の画面から手動実行すると、署名済みの APK がアーティファクトとして取れます（Release は作られません）。
 
 ## ライセンス
