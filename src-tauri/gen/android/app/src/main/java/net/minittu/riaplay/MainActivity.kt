@@ -4,9 +4,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : TauriActivity() {
+  // 戻る操作は自前で処理する（WryActivity の既定だと、ルートで Activity が終了する）
+  override val handleBackNavigation = false
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
@@ -20,6 +24,12 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(MediaJsInterface(applicationContext), "AndroidMedia")
     NativeAudio.init(applicationContext)
     webView.addJavascriptInterface(NativeAudioJsInterface(), "AndroidAudio")
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        // 履歴があれば戻り、ルートなら終了せず背面へ移す
+        if (webView.canGoBack()) webView.goBack() else moveTaskToBack(true)
+      }
+    })
   }
 
   // 起動時に必要な実行時の許可をまとめて求める

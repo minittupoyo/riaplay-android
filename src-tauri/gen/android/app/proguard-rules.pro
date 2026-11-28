@@ -19,3 +19,11 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# WebView の JS から呼ぶメソッド（リフレクションで呼ばれるので、削除・改名させない）
+-keepclassmembers class net.minittu.riaplay.MediaJsInterface {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class net.minittu.riaplay.NativeAudioJsInterface {
+    @android.webkit.JavascriptInterface <methods>;
+}
