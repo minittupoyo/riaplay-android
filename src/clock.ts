@@ -1,16 +1,14 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { currentTime } from "./player";
 
-/** 再生位置（秒）。描画に合わせて滑らかに更新される。使っているコンポーネントが表示されている間だけ動く */
-export function useClock() {
+/** 再生位置（秒）。表示されている間だけ、interval ごとに更新する（毎フレーム更新すると描画が重い） */
+export function useClock(interval = 100) {
   const t = ref(currentTime());
-  let raf = 0;
-  const tick = () => {
-    const v = currentTime();
-    if (Math.abs(v - t.value) > 0.001) t.value = v;
-    raf = requestAnimationFrame(tick);
-  };
-  onMounted(() => { raf = requestAnimationFrame(tick); });
-  onBeforeUnmount(() => cancelAnimationFrame(raf));
+  let timer = 0;
+  onMounted(() => {
+    t.value = currentTime();
+    timer = window.setInterval(() => { t.value = currentTime(); }, interval);
+  });
+  onBeforeUnmount(() => clearInterval(timer));
   return t;
 }

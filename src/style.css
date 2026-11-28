@@ -65,15 +65,23 @@ button:not(:disabled), [role="button"] { cursor: pointer; }
 }
 .lyric-line.interlude.active:not(.closing) { grid-template-rows: 1fr; }
 .lyric-collapse { overflow: hidden; min-height: 0; }
-.lyric-dots { display: flex; gap: 0.5rem; padding: 0.7rem 0; transform-origin: left center; opacity: 0; }
-.lyric-dots i { display: block; flex: none; width: 0.7rem; height: 0.7rem; border-radius: 9999px; background: #fff; will-change: transform, opacity; }
+.lyric-dots { display: flex; gap: 0.5rem; padding: 0.7rem 0; transform-origin: left center; opacity: 0; transition: opacity 0.12s linear, transform 0.12s linear; }
+.lyric-dots i { display: block; flex: none; width: 0.7rem; height: 0.7rem; border-radius: 9999px; background: #fff; transition: opacity 0.12s linear, transform 0.12s linear; }
 .lyric-line.plain { opacity: 0.85; transform: none; font-size: 1.15rem; font-weight: 600; }
 
-/* ---- 再生中画面の背景: ジャケットを大きくぼかして、ゆっくり動かす ---- */
+/* 再生中画面の背景: ぼかし済みのジャケット（blurCover.ts）を拡大して敷く */
 .np-bg { position: absolute; inset: 0; overflow: hidden; background: #18181b; }
-.np-bg img { position: absolute; object-fit: cover; filter: blur(48px) saturate(2.2) brightness(0.85); will-change: transform; }
-.np-bg-a { width: 140%; height: 100%; left: -20%; top: -10%; animation: np-drift-a 38s ease-in-out infinite alternate; }
-.np-bg-b { width: 100%; height: 70%; right: -30%; bottom: -15%; opacity: 0.85; transform: rotate(180deg); animation: np-drift-b 46s ease-in-out infinite alternate; }
+.np-bg img { position: absolute; max-width: none; object-fit: cover; will-change: transform; }
+.np-bg-base { left: -10%; top: -10%; width: 120%; height: 120%; }
+.np-bg-a, .np-bg-b {
+  -webkit-mask-image: radial-gradient(closest-side, #000 45%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 45%, transparent 100%);
+}
+.np-bg-a { width: 130%; height: 75%; left: -15%; top: -5%; opacity: 0.9; }
+.np-bg-b { width: 110%; height: 60%; right: -20%; bottom: -10%; opacity: 0.85; transform: rotate(180deg); }
+/* 背景を動かすのは、設定のアニメーションが「オン」のときだけ（常に動かすと描画が重い） */
+.np-bg.drift .np-bg-a { animation: np-drift-a 38s ease-in-out infinite alternate; }
+.np-bg.drift .np-bg-b { animation: np-drift-b 46s ease-in-out infinite alternate; }
 @keyframes np-drift-a { from { transform: translate(0, 0) rotate(0deg) scale(1); } to { transform: translate(6%, 4%) rotate(12deg) scale(1.12); } }
 @keyframes np-drift-b { from { transform: rotate(180deg) translate(0, 0) scale(1); } to { transform: rotate(150deg) translate(-8%, 6%) scale(1.2); } }
 html.no-motion .np-bg img { animation: none; }

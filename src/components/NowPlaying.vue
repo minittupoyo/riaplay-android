@@ -6,9 +6,11 @@ import {
 } from "@tabler/icons-vue";
 import type { SubsonicClient } from "../api";
 import { current, cycleRepeat, duration, next, playError, playing, prev, repeat, seek, shuffle, toggle, toggleShuffle } from "../player";
+import { settings } from "../settings";
 import { nowPlayingOpen } from "../store";
 import { useLayer } from "../nav";
 import { useClock } from "../clock";
+import { blurredCover } from "../blurCover";
 import { fmt } from "../util";
 import Heart from "./Heart.vue";
 import LyricsView from "./LyricsView.vue";
@@ -40,7 +42,18 @@ const dragT = ref<number | null>(null);
 const shownT = computed(() => dragT.value ?? t.value);
 
 const cover = computed(() => props.client.coverUrl(current.value?.coverArt, 600));
-const small = computed(() => props.client.coverUrl(current.value?.coverArt, 300));
+// 背景は事前にぼかした小さな画像。作れなければ元の小さな画像を使う
+const bg = ref<string>();
+watch(
+  () => (nowPlayingOpen.value && current.value ? props.client.coverUrl(current.value.coverArt, 64) : undefined),
+  async (u) => {
+    bg.value = undefined;
+    if (!u) return;
+    const r = await blurredCover(u);
+    if (u === props.client.coverUrl(current.value?.coverArt, 64)) bg.value = r ?? u;
+  },
+  { immediate: true },
+);
 
 // 上端を下へスワイプして閉じる
 let y0 = 0;
@@ -55,10 +68,11 @@ const ctl = "p-3 rounded-full active:bg-white/15";
     <Transition name="sheet">
       <div v-if="nowPlayingOpen && current" class="fixed inset-0 z-50 flex flex-col overflow-hidden text-white">
         <!-- 背景: ジャケットを大きくぼかす -->
-        <div class="np-bg">
-          <template v-if="small">
-            <img :src="small" class="np-bg-a" alt="" />
-            <img :src="small" class="np-bg-b" alt="" />
+        <div class="np-bg" :class="{ drift: settings.motion === 'on' }">
+          <template v-if="bg">
+            <img :src="bg" class="np-bg-base" alt="" />
+            <img :src="bg" class="np-bg-a" alt="" />
+            <img :src="bg" class="np-bg-b" alt="" />
           </template>
           <div class="absolute inset-0 bg-black/35" />
         </div>
