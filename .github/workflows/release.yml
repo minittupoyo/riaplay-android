@@ -36,7 +36,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -55,7 +55,7 @@ jobs:
       - name: Build the APK
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
-          bunx tauri android build --apk --target aarch64
+          bunx tauri android build --apk --target aarch64 armv7 x86_64
 
       - name: Sign the APK
         id: sign
