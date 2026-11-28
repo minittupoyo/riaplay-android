@@ -120,8 +120,9 @@ export const toggle = () => {
   if (!current.value) return;
   if (finished || playError.value) return load(index.value, false);
   const p = playing.value;
-  playing.value = !p;
+  // 基準時刻は、再生状態を切り替える前に取る
   baseTime = currentTime(); baseStamp = performance.now();
+  playing.value = !p;
   getEngine().pause(p);
 };
 
