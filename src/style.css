@@ -48,7 +48,9 @@ button:not(:disabled), [role="button"] { cursor: pointer; }
   font-weight: 700;
   line-height: 1.25;
   opacity: 0.45;
-  transition: opacity 0.25s cubic-bezier(0.61, 1, 0.88, 1), filter 0.35s cubic-bezier(0.61, 1, 0.88, 1), transform 0.3s cubic-bezier(0.61, 1, 0.88, 1);
+  /* filter は transition しない: 行が変わるたびに近傍行の blur が一斉に
+     0.35s 間補間され続け、切り替わりの瞬間に描画が詰まるため。即時に切り替える */
+  transition: opacity 0.25s cubic-bezier(0.61, 1, 0.88, 1), transform 0.3s cubic-bezier(0.61, 1, 0.88, 1);
   transform: scale(0.94);
   transform-origin: left center;
   white-space: pre-wrap;
