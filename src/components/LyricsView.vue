@@ -7,6 +7,7 @@ import { current, seek } from "../player";
 import { BLUR_STEPS, settings } from "../settings";
 import { useClock } from "../clock";
 import { useResource } from "../resource";
+import InterludeLine from "./InterludeLine.vue";
 
 const props = defineProps<{ client: SubsonicClient }>();
 const t = useClock();
@@ -47,34 +48,10 @@ const active = computed(() => {
 });
 
 
-// ---- 間奏（歌詞のない区間）のドット: 進行に合わせて 3 つが順に点灯し、終わる少し前に閉じ始める ----
-const CLOSE_AT = 0.45; // 終了のこの秒数前から閉じ始める
-const progress = (i: number) => {
-  const l = view.value?.[i];
-  if (!l || l.end <= l.time) return 0;
-  return Math.min(1, Math.max(0, (t.value - l.time) / (l.end - l.time)));
-};
-const closing = (i: number) => {
-  const l = view.value?.[i];
-  return i === active.value && !!l && l.end - t.value < CLOSE_AT;
-};
-const dotStyle = (i: number, n: number) => {
-  if (i !== active.value) return undefined;
-  const fill = Math.min(1, Math.max(0, progress(i) * 3 - n));
-  return { opacity: String(0.25 + 0.75 * fill), transform: `scale(${(0.7 + 0.3 * fill).toFixed(3)})` };
-};
-/** 全体: 点灯が済んだあとはゆっくり脈打ち、閉じるときは縮みながら消える */
-const dotsStyle = (i: number) => {
-  if (i !== active.value) return { opacity: "0" };
-  const l = view.value![i];
-  const remain = l.end - t.value;
-  if (remain < CLOSE_AT) {
-    const k = Math.max(0, remain / CLOSE_AT);
-    return { opacity: String(k), transform: `scale(${(0.6 + 0.4 * k).toFixed(3)})` };
-  }
-  const breathe = 1 + 0.06 * Math.sin(t.value * 2.2);
-  return { opacity: "1", transform: `scale(${breathe.toFixed(3)})` };
-};
+// 間奏ドットのアニメーションは InterludeLine が自前の時計で持つ。
+// このコンポーネントのテンプレートは t を直接読まないこと:
+// 読むと 100ms ごとの tick で全行が再描画され、行の切り替わりが詰まる。
+// ここが使うのは active（行番号）だけで、値が変わったときだけ描き直す。
 
 // ---- 自動スクロール。ユーザーが触っている間は止める ----
 const scroller = ref<HTMLElement>();
@@ -118,16 +95,12 @@ const msg = "text-white/50 text-sm";
       <div v-else-if="!lyrics" class="flex flex-col items-center gap-2 mt-24 text-white/50"><IconMicrophone2Off :size="32" /><p class="text-sm">歌詞が見つかりません</p></div>
       <template v-else>
         <ul v-if="view" class="pt-12 pb-[45vh]">
-          <li v-for="(line, i) in view" :key="current!.id + ':' + i" :data-i="i" class="lyric-line"
-            :class="[i === active ? 'active' : '', line.text ? '' : 'interlude', line.text || !closing(i) ? '' : 'closing']"
-            :style="{ filter: line.text ? blurPx(i) : undefined }" @click="seek(line.time)">
-            <template v-if="line.text">{{ line.text }}</template>
-            <div v-else class="lyric-collapse">
-              <span class="lyric-dots" :style="dotsStyle(i)">
-                <i v-for="n in 3" :key="n" :style="dotStyle(i, n - 1)" />
-              </span>
-            </div>
-          </li>
+          <template v-for="(line, i) in view" :key="current!.id + ':' + i">
+            <li v-if="line.text" :data-i="i" class="lyric-line"
+              :class="i === active ? 'active' : ''"
+              :style="{ filter: blurPx(i) }" @click="seek(line.time)">{{ line.text }}</li>
+            <InterludeLine v-else :data-i="i" :time="line.time" :end="line.end" :active="i === active" />
+          </template>
           <li class="pt-6 text-[11px] text-white/30">歌詞提供: {{ lyrics.source }}</li>
         </ul>
         <div v-else-if="lyrics.plain" class="pt-12 pb-24">
