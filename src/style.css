@@ -41,35 +41,41 @@ button:not(:disabled), [role="button"] { cursor: pointer; }
 .slider.np-seek { height: 6px; }
 .slider.np-seek::-webkit-slider-thumb { width: 16px; height: 16px; }
 
-/* ---- 歌詞 ---- */
+/* ---- 歌詞(デスクトップ版と同じ見せ方。動きは lyricsAnimator.ts が付ける) ---- */
 .lyric-line {
-  padding: 0.5rem 0;
-  font-size: 1.6rem;
+  padding: 1rem 0;
+  font-size: 1.9rem;
   font-weight: 700;
   line-height: 1.25;
-  opacity: 0.45;
-  /* filter は transition しない: 行が変わるたびに近傍行の blur が一斉に
-     0.35s 間補間され続け、切り替わりの瞬間に描画が詰まるため。即時に切り替える */
-  transition: opacity 0.25s cubic-bezier(0.61, 1, 0.88, 1), transform 0.3s cubic-bezier(0.61, 1, 0.88, 1);
+  opacity: 0.51;
+  transition: opacity 0.25s cubic-bezier(0.61, 1, 0.88, 1);
+}
+.lyric-line.sung { opacity: 0.497; }
+.lyric-line.active { opacity: 1; }
+.lyric-text {
+  display: block;
+  white-space: pre-wrap;
+  /* 他の行を縮小してアクティブ行を強調する(transform なので行の高さは変わらない) */
   transform: scale(0.94);
   transform-origin: left center;
-  white-space: pre-wrap;
+  transition: transform 0.3s cubic-bezier(0.61, 1, 0.88, 1);
 }
-.lyric-line.active { opacity: 1; transform: none; }
-/* 間奏: その行に来たときだけ、高さを滑らかに開閉する（周囲の行が跳ねないように） */
+.lyric-line.active .lyric-text { transform: none; }
+/* 手動スクロール中はぼかさない */
+.user-scrolling .lyric-line:not(.active) { filter: none !important; }
+/* 間奏: その行に来たときだけ、高さを滑らかに開閉する(周囲の行が跳ねないように) */
 .lyric-line.interlude {
   display: grid;
   grid-template-rows: 0fr;
-  padding: 0;
   opacity: 1;
-  transform: none;
+  padding: 0;
   transition: grid-template-rows 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
+/* closing: 終了の少し前から、ドットが消え始めるのと同時に閉じ始める */
 .lyric-line.interlude.active:not(.closing) { grid-template-rows: 1fr; }
 .lyric-collapse { overflow: hidden; min-height: 0; }
-.lyric-dots { display: flex; gap: 0.5rem; padding: 0.7rem 0; transform-origin: left center; opacity: 0; transition: opacity 0.12s linear, transform 0.12s linear; }
-.lyric-dots i { display: block; flex: none; width: 0.7rem; height: 0.7rem; border-radius: 9999px; background: #fff; transition: opacity 0.12s linear, transform 0.12s linear; }
-.lyric-line.plain { opacity: 0.85; transform: none; font-size: 1.15rem; font-weight: 600; }
+.lyric-dots { display: flex; gap: 0.5rem; padding: 0.7rem 0; transform-origin: left center; opacity: 0; }
+.lyric-dots i { display: block; flex: none; width: 0.9rem; height: 0.9rem; border-radius: 9999px; background: #fff; will-change: transform, opacity; }
 
 /* 再生中画面の背景: ぼかし済みのジャケット（blurCover.ts）を拡大して敷く */
 .np-bg { position: absolute; inset: 0; overflow: hidden; background: #18181b; }
