@@ -75,7 +75,7 @@ button:not(:disabled), [role="button"] { cursor: pointer; }
 .lyric-line.interlude.active:not(.closing) { grid-template-rows: 1fr; }
 .lyric-collapse { overflow: hidden; min-height: 0; }
 .lyric-dots { display: flex; gap: 0.5rem; padding: 0.7rem 0; transform-origin: left center; opacity: 0; }
-.lyric-dots i { display: block; flex: none; width: 0.9rem; height: 0.9rem; border-radius: 9999px; background: #fff; will-change: transform, opacity; }
+.lyric-dots i { display: block; flex: none; width: 0.9rem; height: 0.9rem; border-radius: 9999px; background: #fff; }
 
 /* 再生中画面の背景: ぼかし済みのジャケット（blurCover.ts）を拡大して敷く */
 .np-bg { position: absolute; inset: 0; overflow: hidden; background: #18181b; }
