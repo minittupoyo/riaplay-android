@@ -1,12 +1,10 @@
-import Spring from "./spring";
-
 /**
  * 同期歌詞のアニメーション制御。
- * - 再生位置（rAFごとに audio.currentTime を直接参照）から各行を idle / active / sung に分類
+ * - 再生位置から各行を idle / active / sung に分類（判定は次の行の境目に合わせたタイマーで行い、スクロール追従の間だけ rAF）
  * - 現在行からの距離に応じたぼかし
  * - 現在行が中央に来るようスクロール。スクロール自体は一瞬で行い、各行を元の位置から動かして時間差（現在行が先、後ろの行ほど遅れる）で収める
  *   （手動操作中は自動追従を止め、止まって 0.75 秒後に復帰）
- * - 無言行（間奏）は、その行に来たときだけ 3 つのドットで進行を表示（バネで出現・消滅、行の高さも滑らかに開閉）
+ * - 無言行（間奏）は、その行に来たときだけ 3 つのドットで進行を表示（WAAPI で出現・点灯・消滅、行の高さも滑らかに開閉）
  */
 
 import { BLUR_STEPS, motionReduced, settings } from "./settings";
@@ -23,6 +21,9 @@ const SCROLL_EASE = "cubic-bezier(.3,.7,.2,1)";
 const LEAD = 0.15; // 再生位置の通知遅れ・音声出力の遅れの補正として、この秒数だけ先を現在位置とみなす
 const BACK_TOLERANCE = 0.5; // 再生位置がこの秒数未満だけ戻ったときは、ゆらぎとみなして無視する
 const BACK_HOLD_MS = 600; // 無視する最長の時間(一時停止中のシークで固まらないように)
+const POLL_MS = 50; // 判定の最長の間隔(シーク・一時停止・位置イベントの補正を拾う)
+const INTERLUDE_SYNC_MS = 250; // 間奏ドットを再生位置に合わせ直す間隔
+const INTERLUDE_DRIFT_MS = 120; // これ以上ずれたときだけ合わせ直す
 const INTERLUDE_EXIT = 0.4; // 間奏の終了の何秒前から消え始める（行も同時に閉じ始める）
 
 export interface LyricLine {
@@ -34,26 +35,23 @@ export interface LyricLine {
   group: HTMLElement | null;
 }
 
-/** 間奏ドット用のバネ群 */
-interface Interlude {
-  appear: Spring; // 出現(0→1)・消滅(→0)
-  scale: Spring[];
-  opacity: Spring[];
-}
 type State = "idle" | "active" | "sung";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 export class LyricsAnimator {
   private raf = 0;
-  private last = 0;
+  private wake = 0;
   private lastT = 0;
   private holdSince = 0;
   private active = -2; // 未初期化
   private lastActive = 0;
   private states: State[];
   private blurs: number[];
-  private interludes = new Map<number, Interlude>();
+  private dotAnims = new Map<number, Animation[]>(); // 間奏ドットの点灯(間奏の長さに合わせた 1 本の動き)
+  private groupAnims: Animation[] = []; // 間奏ドット全体の出現・消滅
+  private syncNow = 0;
+  private syncT = 0;
   private settleUntil = 0;
   private closing = false; // 間奏が閉じ始めている（スクロール先を次の行にする）
   private first = true;
@@ -68,14 +66,6 @@ export class LyricsAnimator {
     this.states = lines.map(() => "idle");
     this.blurs = lines.map(() => -1);
     this.shifts = lines.map(() => undefined);
-    lines.forEach((l, i) => {
-      if (l.interlude)
-        this.interludes.set(i, {
-          appear: new Spring(0, 2.2, 0.85),
-          scale: l.dots.map(() => new Spring(0.75, 2.5, 0.8)),
-          opacity: l.dots.map(() => new Spring(0.3, 2.5, 0.8)),
-        });
-    });
     scroller.addEventListener("wheel", this.onUser, { passive: true });
     scroller.addEventListener("touchstart", this.onUser, { passive: true });
     scroller.addEventListener("pointerdown", this.onUser);
@@ -86,7 +76,9 @@ export class LyricsAnimator {
 
   destroy() {
     cancelAnimationFrame(this.raf);
+    clearTimeout(this.wake);
     this.shifts.forEach((a) => a?.cancel());
+    for (const i of [...this.dotAnims.keys()]) this.stopInterlude(i);
     clearTimeout(this.timer);
     this.scroller.removeEventListener("wheel", this.onUser);
     this.scroller.removeEventListener("touchstart", this.onUser);
@@ -118,9 +110,41 @@ export class LyricsAnimator {
   }
 
   // ---- メインループ ----
+  /**
+   * 常時の rAF ループは、動いているアニメーションがあるとフレームごとに描画全体(スタイル・Paint・Layerize)を走らせて重い。
+   * 通常は次の判定が必要な時刻にだけ起き、スクロール追従の間だけ rAF にする
+   */
   private tick = (now: number) => {
-    const dt = clamp((now - (this.last || now)) / 1000, 0, 0.05);
-    this.last = now;
+    this.run(now);
+    this.schedule(now);
+  };
+  private onWake = () => this.tick(performance.now());
+
+  private schedule(now: number) {
+    this.raf = 0;
+    clearTimeout(this.wake);
+    if (now < this.settleUntil && !this.blocked) {
+      this.raf = requestAnimationFrame(this.tick);
+      return;
+    }
+    this.wake = window.setTimeout(this.onWake, this.nextWait());
+  }
+
+  /** 次の行の開始・現在行の終了・間奏の閉じ始めのうち、最も近い時刻まで(上限 POLL_MS) */
+  private nextWait(): number {
+    const t = this.lastT, a = this.active;
+    let wait = POLL_MS;
+    const upto = (at: number) => { wait = Math.min(wait, (at - t) * 1000); };
+    const next = a >= 0 ? a + 1 : this.lines.findIndex((l) => l.start > t);
+    if (next >= 0 && next < this.lines.length) upto(this.lines[next].start);
+    if (a >= 0) {
+      upto(this.lines[a].end);
+      if (this.lines[a].interlude && !this.closing) upto(this.lines[a].end - INTERLUDE_EXIT);
+    }
+    return clamp(wait, 4, POLL_MS);
+  }
+
+  private run = (now: number) => {
     // 位置イベントの補正で時刻が少し戻ると、行が「進んですぐ戻る」ので、小さな巻き戻りは保持する
     const raw = this.getTime() + LEAD;
     let t = raw;
@@ -140,9 +164,7 @@ export class LyricsAnimator {
       this.first = false;
     }
     if (now < this.settleUntil && !this.blocked) this.retarget();
-    if (a >= 0) this.updateActive(a, t, dt, immediate);
-
-    this.raf = requestAnimationFrame(this.tick);
+    if (a >= 0 && this.lines[a].interlude) this.updateInterlude(a, t, now);
   };
 
   private findActive(t: number): number {
@@ -167,9 +189,9 @@ export class LyricsAnimator {
         line.li.classList.toggle("sung", st === "sung");
         this.states[i] = st;
         if (old === "active") {
-          if (line.interlude) this.hideDots(line);
+          if (line.interlude) this.stopInterlude(i);
         }
-        if (st === "active" && line.interlude) this.resetInterlude(i);
+        if (st === "active" && line.interlude) this.startInterlude(i, t);
       }
     }
     this.applyBlurs();
@@ -191,65 +213,69 @@ export class LyricsAnimator {
     }
   }
 
-  private updateActive(a: number, t: number, dt: number, immediate: boolean) {
-    const line = this.lines[a];
-    const progress = clamp((t - line.start) / Math.max(line.end - line.start, 0.01), 0, 1);
-    if (line.interlude) {
-      this.updateInterlude(a, progress, line.end - t, dt, immediate);
-      return;
-    }
-  }
-
   /** ぼかし不要な行には filter を付けない(レイヤーが増えて重くなる) */
   private applyFilter(i: number) {
     const b = this.blurs[i];
     this.lines[i].li.style.filter = b > 0.01 ? `blur(${b}px)` : "none";
   }
 
-  /** 間奏: 出現はバネで膨らみ、各ドットは順に点灯、終わり際はふわっと拡大しながら消える */
-  private updateInterlude(i: number, progress: number, remaining: number, dt: number, immediate: boolean) {
-    const line = this.lines[i], st = this.interludes.get(i)!;
-    const fadingOut = remaining < INTERLUDE_EXIT;
-    if (fadingOut && !this.closing) {
+  /**
+   * 間奏: ドットの点灯・出現・消滅は WAAPI(コンポジタで動く)に任せる。
+   * 毎フレーム JS でスタイルを書くと、再計算がフレームごとに走って重い
+   */
+  private startInterlude(i: number, t: number) {
+    this.stopInterlude(i);
+    const line = this.lines[i];
+    line.li.classList.remove("closing");
+    const dur = Math.max((line.end - line.start) * 1000, 1);
+    const at = clamp((t - line.start) * 1000, 0, dur);
+    const low = { opacity: 0.3, transform: "scale(0.75)" };
+    const high = { opacity: 1, transform: "scale(1)" };
+    // k 番目のドットは、間奏の k/3 から (k+1)/3 の間で点灯する
+    const dots = line.dots.map((d, k) => {
+      const a = d.animate(
+        [{ ...low, offset: 0 }, { ...low, offset: k / 3, easing: SCROLL_EASE }, { ...high, offset: (k + 1) / 3 }, { ...high, offset: 1 }],
+        { duration: dur, fill: "both", easing: "linear" },
+      );
+      a.currentTime = at;
+      return a;
+    });
+    this.dotAnims.set(i, dots);
+    if (line.group) {
+      const g = animate(line.group, [{ opacity: 0, transform: "scale(0.6)" }, { opacity: 1, transform: "scale(1)" }], { duration: 450, easing: "cubic-bezier(.2,.9,.3,1.15)", fill: "forwards" });
+      if (at > 450) g.finish(); // 途中へのシークは、出現済みの状態から始める
+      this.groupAnims.push(g);
+    }
+    this.syncNow = 0;
+  }
+
+  /** 終わり際の消滅(拡大しながら透明に)と、再生位置とのずれの補正。再生が止まったらドットも止める */
+  private updateInterlude(i: number, t: number, now: number) {
+    const line = this.lines[i];
+    if (!this.closing && line.end - t < INTERLUDE_EXIT) {
       // ドットのフェードアウトと同時に行を閉じ、スクロールも次の行へ向かわせる
       this.closing = true;
       line.li.classList.add("closing");
-      st.appear.tune(4, 1);
-      this.settleUntil = performance.now() + 700;
+      if (line.group) this.groupAnims.push(animate(line.group, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.25)" }], { duration: INTERLUDE_EXIT * 1000, easing: "ease-out", fill: "forwards" }));
+      this.settleUntil = now + 700;
     }
-    st.appear.goal = fadingOut ? 0 : 1;
-    if (immediate && !fadingOut) st.appear.reset(1);
-    const ap = clamp(st.appear.step(dt), 0, 1);
-    line.dots.forEach((d, k) => {
-      const lit = clamp(progress * 3 - k, 0, 1);
-      st.scale[k].goal = 0.75 + 0.25 * lit;
-      st.opacity[k].goal = 0.3 + 0.7 * lit;
-      if (immediate) { st.scale[k].reset(st.scale[k].goal); st.opacity[k].reset(st.opacity[k].goal); }
-      d.style.transform = `scale(${st.scale[k].step(dt).toFixed(3)})`;
-      d.style.opacity = st.opacity[k].step(dt).toFixed(3);
-    });
-    if (line.group) {
-      // 出現: 0.6→1 / 消滅: 1→1.25 に広がりながら透明に（潰れて見えないよう拡大方向のみ）
-      const scale = fadingOut ? 1 + (1 - ap) * 0.25 : 0.6 + 0.4 * ap;
-      line.group.style.transform = `scale(${scale.toFixed(3)})`;
-      line.group.style.opacity = ap.toFixed(3);
+    if (now - this.syncNow < INTERLUDE_SYNC_MS) return;
+    const advancing = this.syncNow === 0 || (t - this.syncT) * 1000 > (now - this.syncNow) * 0.5;
+    this.syncNow = now;
+    this.syncT = t;
+    const want = clamp((t - line.start) * 1000, 0, Math.max((line.end - line.start) * 1000, 1));
+    for (const a of this.dotAnims.get(i) ?? []) {
+      if (Math.abs(Number(a.currentTime) - want) > INTERLUDE_DRIFT_MS) a.currentTime = want;
+      if (advancing && a.playState === "paused") a.play();
+      else if (!advancing && a.playState === "running") a.pause();
     }
   }
 
-  private resetInterlude(i: number) {
-    const st = this.interludes.get(i);
-    if (!st) return;
-    st.appear.tune(2.2, 0.85);
-    st.appear.reset(0);
-    this.lines[i].li.classList.remove("closing");
-    st.scale.forEach((sp) => sp.reset(0.75));
-    st.opacity.forEach((sp) => sp.reset(0.3));
-    const g = this.lines[i].group;
-    if (g) { g.style.opacity = "0"; g.style.transform = "scale(0.6)"; }
-  }
-
-  private hideDots(line: LyricLine) {
-    if (line.group) line.group.style.opacity = "0";
+  private stopInterlude(i: number) {
+    this.dotAnims.get(i)?.forEach((a) => a.cancel());
+    this.dotAnims.delete(i);
+    this.groupAnims.forEach((a) => a.cancel());
+    this.groupAnims = [];
   }
 
   // ---- スクロール ----

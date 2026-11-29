@@ -37,7 +37,7 @@ watch(pane, (v) => { try { localStorage.setItem(PANE_KEY, v); } catch { /* 保�
 const toggleLyrics = () => (pane.value = pane.value === "lyrics" ? "cover" : "lyrics");
 const toggleQueue = () => (pane.value = pane.value === "queue" ? "cover" : "queue");
 
-const t = useClock();
+const t = useClock(250); // バーは 1 回の更新で 1px 未満しか動かない。毎秒 10 回のレイアウトは不要
 const dragT = ref<number | null>(null);
 const shownT = computed(() => dragT.value ?? t.value);
 
